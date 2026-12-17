@@ -203,7 +203,9 @@ const exById = id => S.exercises.find(e => e.id === id);
 const activeEx = () => S.exercises.filter(e => !e.archived).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 const logsOf = id => S.logs.filter(l => l.exerciseId === id).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 const trainSet = () => new Set(S.logs.map(l => l.date));
-const sortLogs = ls => ls.slice().sort((a, b) => ((exById(a.exerciseId) || {}).createdAt || 0) - ((exById(b.exerciseId) || {}).createdAt || 0));
+// order a day's logs by when they were first recorded (older logs without createdAt fall back to updatedAt)
+const logTime = l => l.createdAt || l.updatedAt || 0;
+const sortLogs = ls => ls.slice().sort((a, b) => logTime(a) - logTime(b));
 const exCat = l => (exById(l.exerciseId) || {}).category || 'Other';
 const exName = l => (exById(l.exerciseId) || {}).name || l.name || 'Exercise';
 
@@ -631,9 +633,11 @@ function saveLog() {
   if (!f.date || f.date > t) return toast('Pick a date up to today.');
   const id = `${f.date}_${f.exId}`;
   let all = sets;
-  if (f.origDate !== f.date) { const other = S.logs.find(l => l.id === id); if (other) all = other.sets.concat(sets); }
+  const orig = f.origDate ? S.logs.find(l => l.id === `${f.origDate}_${f.exId}`) : null;
+  let createdAt = (orig && logTime(orig)) || Date.now();
+  if (f.origDate !== f.date) { const other = S.logs.find(l => l.id === id); if (other) { all = other.sets.concat(sets); createdAt = logTime(other); } }
   const max = Math.max(...all.map(s => s.w));
-  api.put('logs', id, { exerciseId: f.exId, name: f.name, date: f.date, sets: all, max, updatedAt: Date.now() });
+  api.put('logs', id, { exerciseId: f.exId, name: f.name, date: f.date, sets: all, max, createdAt, updatedAt: Date.now() });
   if (f.origDate && f.origDate !== f.date) api.del('logs', `${f.origDate}_${f.exId}`);
   const back = f.back; S.form = null; go(back || { name: 'home' }); toast('Saved');
 }
